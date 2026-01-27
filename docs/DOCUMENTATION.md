@@ -617,7 +617,7 @@ func (Tracer) TraceConnectStart(ctx context.Context, _ pgx.TraceConnectStartData
 TraceConnectStart implements \[pgx.ConnectTracer\] and traces a connection establishment time.
 
 <a name="Tracer.TraceQueryEnd"></a>
-### func \(Tracer\) [TraceQueryEnd](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/query.go#L49>)
+### func \(Tracer\) [TraceQueryEnd](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/query.go#L54>)
 
 ```go
 func (t Tracer) TraceQueryEnd(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryEndData)
@@ -630,7 +630,7 @@ TraceQueryEnd implements \[pgx.QueryTracer\] and collects the following metrics:
 - pgx\_queries\_error \- queries that resulted in error \(counter\)
 
 <a name="Tracer.TraceQueryStart"></a>
-### func \(Tracer\) [TraceQueryStart](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/query.go#L33>)
+### func \(Tracer\) [TraceQueryStart](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/query.go#L38>)
 
 ```go
 func (t Tracer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, _ pgx.TraceQueryStartData) context.Context

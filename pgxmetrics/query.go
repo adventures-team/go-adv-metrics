@@ -22,7 +22,12 @@ func (t Tracer) queryMetric(ctx context.Context, cfg *pgx.ConnConfig, name strin
 	m := t.ms.Name(name).Str("host", cfg.Host).Str("database", cfg.Database)
 
 	if qi := QueryInfoFromContext(ctx); qi != nil {
-		return m.Str("table", qi.Table).Str("index", qi.Index)
+		m = m.Str("table", qi.Table)
+		if qi.Index == "" {
+			return m
+		}
+
+		return m.Str("index", qi.Index)
 	}
 
 	return m
