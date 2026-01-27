@@ -29,6 +29,8 @@
 package pgxmetrics
 
 import (
+	"context"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -43,7 +45,7 @@ import (
 //   - pgx_queries_inflight - queries being processed right now (gauge)
 //   - pgx_queries_error - queries that resulted in error (counter)
 //
-// As [pgx.ConnectTracer] (collected for pool and single collections):
+// As [pgx.ConnectTracer] (collected for pools and single collections):
 //   - pgx_connections - connections to the database (kind="total") (gauge)
 //   - pgx_connection_errors - errors during establishing new connections (counter)
 //   - pgx_connection_duration_seconds - time spent while establishing new connections (histogram)
@@ -54,10 +56,14 @@ import (
 // Labels:
 //   - host
 //   - database
-//   - command - "SELECT", "INSERT", "UPDATE", "DELETE" or "other"
-//     (only the "pgx_queries_total", "pgx_queries_duration_seconds" and "pgx_queries_error" metrics)
+//   - command - "SELECT", "INSERT", "UPDATE", "DELETE", or "other"
+//     (only "pgx_queries_total", "pgx_queries_duration_seconds", and "pgx_queries_error" metrics)
 //   - level - only the "pgx_queries_error" metric: "logic" (errors having an SQL status) or "fatal" (errors without an SQL status, e.g., transport errors)
 //   - kind - "total" and "active" (only the "pgx_connections" metric)
+//   - table - only for "pgx_queries_total", "pgx_queries_duration_seconds", "pgx_queries_inflight",
+//     and "pgx_queries_error" metrics, when the [QueryInfo] is passed using the context argument
+//     of Query or Exec methods
+//   - index - the same as the above
 //
 // Tracer can be assigned to [pgx.ConnConfig.Tracer] or [pgxpool.Config.Tracer] (which are the same since [pgx.ConnConfig] is embedded into [pgxpool.Config])
 //
@@ -78,4 +84,31 @@ var (
 // New returns the [Tracer] using the provided [advmetricsset.Set] for metrics tracking.
 func New(ms advmetricsset.Set) Tracer {
 	return Tracer{ms: ms}
+}
+
+// QueryInfo contains additional label values that can be passed using the context
+// argument of Query or Exec methods (see [QueryInfo.WithContext]). This can be used
+// to set the corresponding labels of "pgx_queries_total", "pgx_queries_duration_seconds",
+// "pgx_queries_inflight", and "pgx_queries_error" metrics. These labels aren't set
+// if there's no QueryInfo in the context.
+type QueryInfo struct {
+	Table string // table label
+	Index string // index label
+}
+
+type ctxQueryInfo struct{}
+
+// WithContext returns the derived context containing the [QueryInfo] value.
+func (qi *QueryInfo) WithContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ctxQueryInfo{}, qi)
+}
+
+// QueryInfoFromContext extracts [QueryInfo] from the supplied context.
+// If there's no QueryInfo value in the context, nil is returned.
+func QueryInfoFromContext(ctx context.Context) *QueryInfo {
+	if qi := ctx.Value(ctxQueryInfo{}); qi != nil {
+		return qi.(*QueryInfo)
+	}
+
+	return nil
 }

@@ -47,9 +47,9 @@ generate-mocks:
 	$(GO) tool mockgen -destination internal/test/mock/onlineconf/mock_onlineconf.go -typed -package mockonlineconf . OnlineConf
 
 .PHONY: doc
-doc: DOCUMENTATION.md # doc/index.html
+doc: docs/DOCUMENTATION.md # doc/index.html
 
-DOCUMENTATION.md: $(GOSRC)
+docs/DOCUMENTATION.md: $(GOSRC)
 	gomarkdoc --tags gomarkdoc --output $@ ./...
 
 doc/index.html: $(GOSRC)

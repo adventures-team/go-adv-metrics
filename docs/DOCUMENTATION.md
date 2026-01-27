@@ -479,6 +479,9 @@ conn, err := pgx.ConnectConfig(ctx, cfg)
 
 ## Index
 
+- [type QueryInfo](<#QueryInfo>)
+  - [func QueryInfoFromContext\(ctx context.Context\) \*QueryInfo](<#QueryInfoFromContext>)
+  - [func \(qi \*QueryInfo\) WithContext\(ctx context.Context\) context.Context](<#QueryInfo.WithContext>)
 - [type Tracer](<#Tracer>)
   - [func New\(ms advmetricsset.Set\) Tracer](<#New>)
   - [func \(t Tracer\) TraceAcquireEnd\(\_ context.Context, \_ \*pgxpool.Pool, data pgxpool.TraceAcquireEndData\)](<#Tracer.TraceAcquireEnd>)
@@ -490,8 +493,38 @@ conn, err := pgx.ConnectConfig(ctx, cfg)
   - [func \(t Tracer\) TraceRelease\(\_ \*pgxpool.Pool, data pgxpool.TraceReleaseData\)](<#Tracer.TraceRelease>)
 
 
+<a name="QueryInfo"></a>
+## type [QueryInfo](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/tracer.go#L94-L97>)
+
+QueryInfo contains additional label values that can be passed using the context argument of Query or Exec methods \(see [QueryInfo.WithContext](<#QueryInfo.WithContext>)\). This can be used to set the corresponding labels of "pgx\_queries\_total", "pgx\_queries\_duration\_seconds", "pgx\_queries\_inflight", and "pgx\_queries\_error" metrics. These labels aren't set if there's no QueryInfo in the context.
+
+```go
+type QueryInfo struct {
+    Table string // table label
+    Index string // index label
+}
+```
+
+<a name="QueryInfoFromContext"></a>
+### func [QueryInfoFromContext](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/tracer.go#L108>)
+
+```go
+func QueryInfoFromContext(ctx context.Context) *QueryInfo
+```
+
+QueryInfoFromContext extracts [QueryInfo](<#QueryInfo>) from the supplied context. If there's no QueryInfo value in the context, nil is returned.
+
+<a name="QueryInfo.WithContext"></a>
+### func \(\*QueryInfo\) [WithContext](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/tracer.go#L102>)
+
+```go
+func (qi *QueryInfo) WithContext(ctx context.Context) context.Context
+```
+
+WithContext returns the derived context containing the [QueryInfo](<#QueryInfo>) value.
+
 <a name="Tracer"></a>
-## type [Tracer](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/tracer.go#L67-L69>)
+## type [Tracer](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/tracer.go#L73-L75>)
 
 Tracer implements \[pgx.QueryTracer\] and also can track pgxpool stats. The following metrics are recorded:
 
@@ -502,7 +535,7 @@ As \[pgx.QueryTracer\] \(collected for pools and single connections\):
 - pgx\_queries\_inflight \- queries being processed right now \(gauge\)
 - pgx\_queries\_error \- queries that resulted in error \(counter\)
 
-As \[pgx.ConnectTracer\] \(collected for pool and single collections\):
+As \[pgx.ConnectTracer\] \(collected for pools and single collections\):
 
 - pgx\_connections \- connections to the database \(kind="total"\) \(gauge\)
 - pgx\_connection\_errors \- errors during establishing new connections \(counter\)
@@ -516,9 +549,11 @@ Labels:
 
 - host
 - database
-- command \- "SELECT", "INSERT", "UPDATE", "DELETE" or "other" \(only the "pgx\_queries\_total", "pgx\_queries\_duration\_seconds" and "pgx\_queries\_error" metrics\)
+- command \- "SELECT", "INSERT", "UPDATE", "DELETE", or "other" \(only "pgx\_queries\_total", "pgx\_queries\_duration\_seconds", and "pgx\_queries\_error" metrics\)
 - level \- only the "pgx\_queries\_error" metric: "logic" \(errors having an SQL status\) or "fatal" \(errors without an SQL status, e.g., transport errors\)
 - kind \- "total" and "active" \(only the "pgx\_connections" metric\)
+- table \- only for "pgx\_queries\_total", "pgx\_queries\_duration\_seconds", "pgx\_queries\_inflight", and "pgx\_queries\_error" metrics, when the [QueryInfo](<#QueryInfo>) is passed using the context argument of Query or Exec methods
+- index \- the same as the above
 
 Tracer can be assigned to \[pgx.ConnConfig.Tracer\] or \[pgxpool.Config.Tracer\] \(which are the same since \[pgx.ConnConfig\] is embedded into \[pgxpool.Config\]\)
 
@@ -531,7 +566,7 @@ type Tracer struct {
 ```
 
 <a name="New"></a>
-### func [New](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/tracer.go#L79>)
+### func [New](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/tracer.go#L85>)
 
 ```go
 func New(ms advmetricsset.Set) Tracer
@@ -582,7 +617,7 @@ func (Tracer) TraceConnectStart(ctx context.Context, _ pgx.TraceConnectStartData
 TraceConnectStart implements \[pgx.ConnectTracer\] and traces a connection establishment time.
 
 <a name="Tracer.TraceQueryEnd"></a>
-### func \(Tracer\) [TraceQueryEnd](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/query.go#L39>)
+### func \(Tracer\) [TraceQueryEnd](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/query.go#L49>)
 
 ```go
 func (t Tracer) TraceQueryEnd(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryEndData)
@@ -595,7 +630,7 @@ TraceQueryEnd implements \[pgx.QueryTracer\] and collects the following metrics:
 - pgx\_queries\_error \- queries that resulted in error \(counter\)
 
 <a name="Tracer.TraceQueryStart"></a>
-### func \(Tracer\) [TraceQueryStart](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/query.go#L21>)
+### func \(Tracer\) [TraceQueryStart](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/query.go#L33>)
 
 ```go
 func (t Tracer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, _ pgx.TraceQueryStartData) context.Context

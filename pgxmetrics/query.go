@@ -7,26 +7,36 @@ import (
 
 	"github.com/VictoriaMetrics/metrics"
 	"github.com/jackc/pgx/v5"
+
+	advmetricsset "github.com/adventures-team/go-adv-metrics/set"
 )
 
-type queryInfoKey struct{}
+type queryStartKey struct{}
 
-type queryInfo struct {
+type queryStart struct {
 	started  time.Time
 	inflight *metrics.Gauge
+}
+
+func (t Tracer) queryMetric(ctx context.Context, cfg *pgx.ConnConfig, name string) advmetricsset.Name {
+	m := t.ms.Name(name).Str("host", cfg.Host).Str("database", cfg.Database)
+
+	if qi := QueryInfoFromContext(ctx); qi != nil {
+		return m.Str("table", qi.Table).Str("index", qi.Index)
+	}
+
+	return m
 }
 
 // TraceQueryStart implements [pgx.QueryTracer] and collects the following metrics:
 //   - pgx_queries_inflight - queries being processed right now (gauge)
 func (t Tracer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
 	cfg := conn.Config()
-	host := cfg.Host
-	database := cfg.Database
-	inflight := t.ms.Name("pgx_queries_inflight").Str("host", host).Str("database", database).GetOrCreateGauge(nil)
+	inflight := t.queryMetric(ctx, cfg, "pgx_queries_inflight").GetOrCreateGauge(nil)
 
 	inflight.Inc()
 
-	return context.WithValue(ctx, queryInfoKey{}, &queryInfo{
+	return context.WithValue(ctx, queryStartKey{}, &queryStart{
 		started:  time.Now(),
 		inflight: inflight,
 	})
@@ -37,19 +47,17 @@ func (t Tracer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, _ pgx.Trace
 //   - pgx_queries_duration_seconds - average query duration (histogram)
 //   - pgx_queries_error - queries that resulted in error (counter)
 func (t Tracer) TraceQueryEnd(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryEndData) {
-	qiI := ctx.Value(queryInfoKey{})
-	if qiI == nil {
+	qsI := ctx.Value(queryStartKey{})
+	if qsI == nil {
 		return
 	}
 
-	qi, ok := qiI.(*queryInfo)
+	qs, ok := qsI.(*queryStart)
 	if !ok {
 		return
 	}
 
 	cfg := conn.Config()
-	host := cfg.Host
-	database := cfg.Database
 
 	tag := data.CommandTag.String()
 	command, _, _ := strings.Cut(tag, " ")
@@ -60,10 +68,10 @@ func (t Tracer) TraceQueryEnd(ctx context.Context, conn *pgx.Conn, data pgx.Trac
 		command = "other"
 	}
 
-	t.ms.Name("pgx_queries_total").Str("host", host).Str("database", database).Str("command", command).GetOrCreateCounter().Inc()
-	t.ms.Name("pgx_queries_duration_seconds").Str("host", host).Str("database", database).Str("command", command).GetOrCreateHistogram().UpdateDuration(qi.started)
+	t.queryMetric(ctx, cfg, "pgx_queries_total").Str("command", command).GetOrCreateCounter().Inc()
+	t.queryMetric(ctx, cfg, "pgx_queries_duration_seconds").Str("command", command).GetOrCreateHistogram().UpdateDuration(qs.started)
 
-	qi.inflight.Dec()
+	qs.inflight.Dec()
 
 	if data.Err != nil {
 		level := "logic"
@@ -71,6 +79,6 @@ func (t Tracer) TraceQueryEnd(ctx context.Context, conn *pgx.Conn, data pgx.Trac
 			level = "fatal"
 		}
 
-		t.ms.Name("pgx_queries_error").Str("host", host).Str("database", database).Str("command", command).Str("level", level).GetOrCreateCounter().Inc()
+		t.queryMetric(ctx, cfg, "pgx_queries_error").Str("command", command).Str("level", level).GetOrCreateCounter().Inc()
 	}
 }
