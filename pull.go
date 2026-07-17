@@ -76,7 +76,7 @@ func (p *Pull) StartCtx(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	srv.RegisterOnShutdown(cancel)
 
-	go func() {
+	go func() { //nolint:gosec
 		<-ctx.Done()
 
 		err := srv.Shutdown(context.Background())
