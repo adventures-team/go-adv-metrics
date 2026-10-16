@@ -23,7 +23,7 @@ This library provides some high\-level metrics collectors:
 
 - /mode \- "pull", "push", or "hybrid". Default: "push"
 - /push\_url \- Metrics server URL in push or hybrid mode. Mandatory.
-- /push\_interval \- The interval between periodic pushes. 0 is used to turn off periodic pushes, only the final push when the \[Metrics.Stop\] method is called is performed. Use 0 for short\-lived jobs or in hybrid mode. Default: 30s in push mode and 0 in hybrid mode.
+- /push\_interval \- The interval between periodic pushes. 0 is used to turn off periodic pushes, only the final push when the Metrics.Stop method is called is performed. Use 0 for short\-lived jobs or in hybrid mode. Default: 30s in push mode and 0 in hybrid mode.
 - /push\_timeout \- Affects the final push only \(performed on the app shutdown in push or hybrid modes\). Default: 1m
 - /namespace\_env \- Push only: add the "namespace" label with the value of this env var. Set to "" to disable the "namespace" label. Default: "NAMESPACE"
 - /extra\_labels \- Push only: comma\-separated list of extra labels added to each metric \(e.g., the standard env label, which is redundant when dev and prod environments are fully separated, including the metrics receivers\). Format: label=value.
@@ -39,7 +39,7 @@ Currently, a restart is required to apply any setting except for /write\_system\
 ```
 // on server startup
 ms := advmetricsset.New()
-m, err := advmetrics.New(conf.Subtree("/victoria"), ms)
+m, err := advmetrics.New(conf.Subtree("/victoria"), "my_app", ms)
 if err != nil {
 	log.Fatal(err)
 }
@@ -680,7 +680,7 @@ type Namer interface {
 
 ```
 ms := advmetricsset.New().WithPrefix("my_app_")
-m, err := advmetrics.New(conf.Subtree("/victoria"), ms)
+m, err := advmetrics.New(conf.Subtree("/victoria"), "my_app", ms)
 // ...
 
 err = m.Start()

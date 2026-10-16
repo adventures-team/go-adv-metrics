@@ -29,7 +29,7 @@
 // # Example
 //
 //	ms := advmetricsset.New().WithPrefix("my_app_")
-//	m, err := advmetrics.New(conf.Subtree("/victoria"), ms)
+//	m, err := advmetrics.New(conf.Subtree("/victoria"), "my_app", ms)
 //	// ...
 //
 //	err = m.Start()

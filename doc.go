@@ -35,7 +35,7 @@ Currently, a restart is required to apply any setting except for /write_system_m
 
 	// on server startup
 	ms := advmetricsset.New()
-	m, err := advmetrics.New(conf.Subtree("/victoria"), ms)
+	m, err := advmetrics.New(conf.Subtree("/victoria"), "my_app", ms)
 	if err != nil {
 		log.Fatal(err)
 	}
