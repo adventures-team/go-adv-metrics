@@ -268,7 +268,7 @@ func (p *Pull) Stop() error
 Stop stops an http server started by [Pull.Start](<#Pull.Start>) or [Pull.StartCtx](<#Pull.StartCtx>).
 
 <a name="Push"></a>
-## type [Push](<https://github.com/adventures-team/go-adv-metrics/blob/master/push.go#L22-L30>)
+## type [Push](<https://github.com/adventures-team/go-adv-metrics/blob/master/push.go#L22-L29>)
 
 Push implements [Metrics](<#Metrics>).
 
@@ -286,7 +286,7 @@ type Push struct {
 ```
 
 <a name="NewPush"></a>
-### func [NewPush](<https://github.com/adventures-team/go-adv-metrics/blob/master/push.go#L33>)
+### func [NewPush](<https://github.com/adventures-team/go-adv-metrics/blob/master/push.go#L32>)
 
 ```go
 func NewPush(conf OnlineConf, job string, writer PrometheusWriter) *Push
@@ -295,7 +295,7 @@ func NewPush(conf OnlineConf, job string, writer PrometheusWriter) *Push
 NewPush creates a [Push](<#Push>) instance.
 
 <a name="Push.Start"></a>
-### func \(\*Push\) [Start](<https://github.com/adventures-team/go-adv-metrics/blob/master/push.go#L44>)
+### func \(\*Push\) [Start](<https://github.com/adventures-team/go-adv-metrics/blob/master/push.go#L43>)
 
 ```go
 func (p *Push) Start() error
@@ -304,7 +304,7 @@ func (p *Push) Start() error
 Start starts the periodic push to /push\_url if /push\_interval is non\-zero.
 
 <a name="Push.StartCtx"></a>
-### func \(\*Push\) [StartCtx](<https://github.com/adventures-team/go-adv-metrics/blob/master/push.go#L56>)
+### func \(\*Push\) [StartCtx](<https://github.com/adventures-team/go-adv-metrics/blob/master/push.go#L55>)
 
 ```go
 func (p *Push) StartCtx(ctx context.Context) error
@@ -315,13 +315,13 @@ StartCtx starts the periodic push if /push\_interval is non\-zero. When ctx is c
 If /push\_interval is zero \(i.e., periodic pushes are disabled\), a final push isn't performed on context cancelation. Moreover, ctx isn't used at all, so there's no reason to use this method if you will never use periodic pushes. Use [Push.Stop](<#Push.Stop>) to send data when periodic pushes are disabled.
 
 <a name="Push.Stop"></a>
-### func \(\*Push\) [Stop](<https://github.com/adventures-team/go-adv-metrics/blob/master/push.go#L105>)
+### func \(\*Push\) [Stop](<https://github.com/adventures-team/go-adv-metrics/blob/master/push.go#L102>)
 
 ```go
 func (p *Push) Stop() error
 ```
 
-Stop stops the periodic push if /push\_interval is non\-zero. All pending data are pushed to the metrics server regardless of whether periodic pushes are enabled or not.
+Stop stops the periodic push if /push\_interval is non\-zero, and then performs the final push, so all pending data are pushed to the metrics server regardless of whether periodic pushes are enabled or not.
 
 Application should not exit before the Stop method returns to prevent metric data losses.
 

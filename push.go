@@ -21,12 +21,11 @@ import (
 //   - a custom list of labels from the /extra_labels setting
 type Push struct {
 	baseMetrics
-	wg        sync.WaitGroup
-	cancel    context.CancelFunc
-	job       string
-	started   bool
-	onlyFinal bool // wg and cancel aren't used
-	isHybrid  bool // push interval defaults to 0 (not DefaultPushInterval as in regular push mode)
+	wg       sync.WaitGroup
+	cancel   context.CancelFunc
+	job      string
+	started  bool
+	isHybrid bool // push interval defaults to 0 (not DefaultPushInterval as in regular push mode)
 }
 
 // NewPush creates a [Push] instance.
@@ -71,7 +70,6 @@ func (p *Push) StartCtx(ctx context.Context) error {
 	// only the final push during the application shutdown is performed.
 	if pushInterval == 0 {
 		p.started = true
-		p.onlyFinal = true
 
 		return nil
 	}
@@ -91,13 +89,12 @@ func (p *Push) StartCtx(ctx context.Context) error {
 
 	p.cancel = cancel
 	p.started = true
-	p.onlyFinal = false
 
 	return nil
 }
 
-// Stop stops the periodic push if /push_interval is non-zero.
-// All pending data are pushed to the metrics server regardless
+// Stop stops the periodic push if /push_interval is non-zero, and then performs
+// the final push, so all pending data are pushed to the metrics server regardless
 // of whether periodic pushes are enabled or not.
 //
 // Application should not exit before the Stop method returns
@@ -110,15 +107,17 @@ func (p *Push) Stop() error {
 		return errors.New("advmetrics.Push.Stop: not started")
 	}
 
-	if p.onlyFinal {
-		if err := p.finalPush(); err != nil {
-			return err // in the case of an error, the Push remains "started" and recurring Stop attempts may be performed
-		}
-	} else {
+	// The periodic push is stopped first, so the final push neither races
+	// with a periodic one nor is cancelled together with it.
+	if p.cancel != nil {
 		p.cancel()
 		p.wg.Wait()
 
 		p.cancel = nil
+	}
+
+	if err := p.finalPush(); err != nil {
+		return err // in the case of an error, the Push remains "started" and recurring Stop attempts may be performed
 	}
 
 	p.started = false

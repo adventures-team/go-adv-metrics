@@ -26,7 +26,10 @@ import (
 	mockonlineconf "github.com/adventures-team/go-adv-metrics/internal/test/mock/onlineconf"
 )
 
-const pushCount = 10
+const (
+	pushCount  = 10
+	testMetric = "test_metric" // the metric written by testWriter
+)
 
 type fakeListener struct {
 	connChan chan net.Conn
@@ -78,22 +81,25 @@ func (fakeListener) Addr() net.Addr {
 	}
 }
 
-type testWriter struct{}
+type testWriter struct {
+	value atomic.Int64
+}
 
-func (testWriter) WritePrometheus(w io.Writer) {
-	_, _ = w.Write([]byte("test_metric 123"))
+func (tw *testWriter) WritePrometheus(w io.Writer) {
+	_, _ = fmt.Fprintf(w, testMetric+" %d", tw.value.Load())
 }
 
 var requiredMetrics = []string{
-	"test_metric",   // user metric (testWriter)
+	testMetric,      // user metric (testWriter)
 	"go_goroutines", // WriteProcessMetrics
 	// "process_open_fds", // WriteFDMetrics TODO uncomment when it will be implemented
 }
 
 type testHandler struct {
-	mu   sync.Mutex
-	errs []error
-	reqs atomic.Int32
+	mu        sync.Mutex
+	errs      []error
+	lastValue string // test_metric value from the last successfully handled request
+	reqs      atomic.Int32
 }
 
 func (th *testHandler) appendErr(err error) {
@@ -101,6 +107,20 @@ func (th *testHandler) appendErr(err error) {
 	defer th.mu.Unlock()
 
 	th.errs = append(th.errs, err)
+}
+
+func (th *testHandler) setLastValue(value string) {
+	th.mu.Lock()
+	defer th.mu.Unlock()
+
+	th.lastValue = value
+}
+
+func (th *testHandler) getLastValue() string {
+	th.mu.Lock()
+	defer th.mu.Unlock()
+
+	return th.lastValue
 }
 
 func (th *testHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -144,6 +164,8 @@ func (th *testHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		metricsWanted[metric] = struct{}{}
 	}
 
+	var testMetricValue string
+
 	sc := bufio.NewScanner(bodyReader)
 	for sc.Scan() {
 		ln := sc.Text()
@@ -156,6 +178,10 @@ func (th *testHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 
 		delete(metricsWanted, metric)
+
+		if metric == testMetric {
+			_, testMetricValue, _ = strings.Cut(labels, "} ")
+		}
 
 		if !strings.Contains(labels, instanceLabel) {
 			th.appendErr(errors.New("metric line lacks an instance label: " + ln))
@@ -188,14 +214,86 @@ func (th *testHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	th.setLastValue(testMetricValue)
+
 	_, _ = w.Write([]byte{})
 }
 
 // can't run tests in parallel because of global http.Transport hack,
 // which is required because the metrics library can't use custom transport.
 
+const (
+	initialValue = 123
+	finalValue   = 456
+)
+
+type pushTest struct {
+	push   *advmetrics.Push
+	writer *testWriter
+	th     *testHandler
+	srv    *httptest.Server
+}
+
+// startPush starts the test metrics server and the Push with the specified /push_interval.
+// Must be called inside a synctest bubble.
+func startPush(t *testing.T, interval time.Duration) *pushTest {
+	t.Helper()
+
+	conf := mockonlineconf.NewMockOnlineConf(gomock.NewController(t))
+	th := &testHandler{}
+	srv := httptest.NewUnstartedServer(th)
+	fl := newFakeListener()
+	srv.Listener = fl
+	http.DefaultTransport = fl.transport()
+
+	srv.Start()
+
+	pushURL, err := url.JoinPath(srv.URL, "push")
+	if err != nil {
+		t.Fatal("url.JoinPath", srv.URL, err)
+	}
+
+	conf.EXPECT().GetDurationIfExists("/push_interval").Return(interval, true)
+	// the push URL and labels are read on Start (periodic push only) and on Stop (final push)
+	conf.EXPECT().GetStringIfExists("/push_url").Return(pushURL, true).MinTimes(1)
+	conf.EXPECT().GetString("/namespace_env", advmetrics.DefaultNamespaceEnv).Return(advmetrics.DefaultNamespaceEnv).MinTimes(1)
+	conf.EXPECT().GetString("/extra_labels", "").Return("").MinTimes(1)
+	conf.EXPECT().GetDuration("/push_timeout", advmetrics.DefaultPushTimeout).Return(advmetrics.DefaultPushTimeout)
+	conf.EXPECT().GetBool("/write_system_metrics", false).AnyTimes().Return(true)
+
+	writer := &testWriter{}
+	writer.value.Store(initialValue)
+
+	push := advmetrics.NewPush(conf, "testjob", writer)
+	if err = push.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	return &pushTest{
+		push:   push,
+		writer: writer,
+		th:     th,
+		srv:    srv,
+	}
+}
+
+// stop stops the Push and the test server, and reports the errors recorded by the handler.
+func (pt *pushTest) stop(t *testing.T) {
+	t.Helper()
+
+	if err := pt.push.Stop(); err != nil {
+		t.Fatal(err)
+	}
+
+	pt.srv.Close()
+
+	for _, err := range pt.th.errs {
+		t.Error(err)
+	}
+}
+
 func TestPeriodicPush(t *testing.T) {
-	testPush(t, time.Second, pushCount)
+	testPush(t, time.Second, pushCount+1) // pushCount periodic pushes plus the final push on Stop
 }
 
 func TestFinalPush(t *testing.T) {
@@ -203,56 +301,59 @@ func TestFinalPush(t *testing.T) {
 }
 
 func testPush(t *testing.T, interval time.Duration, expectedCount int32) {
-	err := os.Setenv(advmetrics.DefaultNamespaceEnv, "testnamespace")
-	if err != nil {
-		t.Fatal("os.Setenv:", err)
-	}
+	t.Setenv(advmetrics.DefaultNamespaceEnv, "testnamespace")
 
 	synctest.Test(t, func(t *testing.T) {
-		conf := mockonlineconf.NewMockOnlineConf(gomock.NewController(t))
-		th := &testHandler{}
-		srv := httptest.NewUnstartedServer(th)
-		fl := newFakeListener()
-		srv.Listener = fl
-		http.DefaultTransport = fl.transport()
+		pt := startPush(t, interval)
 
-		srv.Start()
+		// Stop in the middle of an interval, so the final push can't coincide with a periodic one.
+		time.Sleep(pushCount*time.Second + time.Second/2)
 
-		pushURL, err := url.JoinPath(srv.URL, "push")
-		if err != nil {
-			t.Fatal("url.JoinPath", srv.URL, err)
-		}
+		pt.stop(t)
 
-		conf.EXPECT().GetStringIfExists("/push_url").Return(pushURL, true)
-		conf.EXPECT().GetDurationIfExists("/push_interval").Return(interval, true)
-		conf.EXPECT().GetString("/namespace_env", advmetrics.DefaultNamespaceEnv).Return(advmetrics.DefaultNamespaceEnv)
-		conf.EXPECT().GetString("/extra_labels", "").Return("")
-		conf.EXPECT().GetBool("/write_system_metrics", false).AnyTimes().Return(true)
-
-		if interval == 0 {
-			conf.EXPECT().GetDuration("/push_timeout", advmetrics.DefaultPushTimeout).Return(advmetrics.DefaultPushTimeout)
-		}
-
-		push := advmetrics.NewPush(conf, "testjob", testWriter{})
-		if err = push.Start(); err != nil {
-			t.Fatal(err)
-		}
-
-		time.Sleep((pushCount + 1) * time.Second)
-
-		if err = push.Stop(); err != nil {
-			t.Fatal(err)
-		}
-
-		srv.Close()
-
-		reqsGot := th.reqs.Load()
-		if reqsGot != expectedCount {
-			t.Errorf("got %d request, but %d was expected", reqsGot, expectedCount)
-		}
-
-		for _, err := range th.errs {
-			t.Error(err)
+		if reqsGot := pt.th.reqs.Load(); reqsGot != expectedCount {
+			t.Errorf("got %d requests, but %d were expected", reqsGot, expectedCount)
 		}
 	})
+}
+
+// TestNoLossOnShutdown ensures that a metric updated after the last periodic push
+// is delivered by Stop, i.e. before the application exits.
+func TestNoLossOnShutdown(t *testing.T) {
+	tests := []struct {
+		name     string
+		interval time.Duration
+		reqs     int32 // periodic pushes performed before Stop plus the final push
+	}{
+		{name: "periodic", interval: time.Second, reqs: 3},
+		{name: "final only", interval: 0, reqs: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(advmetrics.DefaultNamespaceEnv, "testnamespace")
+
+			synctest.Test(t, func(t *testing.T) {
+				pt := startPush(t, tt.interval)
+
+				time.Sleep(2*time.Second + time.Second/2) // two periodic pushes with initialValue, if enabled
+
+				if got := pt.th.getLastValue(); tt.interval != 0 && got != strconv.Itoa(initialValue) {
+					t.Fatalf("periodic push delivered test_metric %q, but %d was expected", got, initialValue)
+				}
+
+				pt.writer.value.Store(finalValue) // updated after the last periodic push
+
+				pt.stop(t)
+
+				if got := pt.th.getLastValue(); got != strconv.Itoa(finalValue) {
+					t.Errorf("Stop delivered test_metric %q, but %d was expected", got, finalValue)
+				}
+
+				if reqsGot := pt.th.reqs.Load(); reqsGot != tt.reqs {
+					t.Errorf("got %d requests, but %d were expected", reqsGot, tt.reqs)
+				}
+			})
+		})
+	}
 }
