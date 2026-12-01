@@ -487,7 +487,7 @@ conn, err := pgx.ConnectConfig(ctx, cfg)
   - [func \(t Tracer\) TraceAcquireEnd\(\_ context.Context, \_ \*pgxpool.Pool, data pgxpool.TraceAcquireEndData\)](<#Tracer.TraceAcquireEnd>)
   - [func \(Tracer\) TraceAcquireStart\(ctx context.Context, \_ \*pgxpool.Pool, \_ pgxpool.TraceAcquireStartData\) context.Context](<#Tracer.TraceAcquireStart>)
   - [func \(t Tracer\) TraceConnectEnd\(ctx context.Context, data pgx.TraceConnectEndData\)](<#Tracer.TraceConnectEnd>)
-  - [func \(Tracer\) TraceConnectStart\(ctx context.Context, \_ pgx.TraceConnectStartData\) context.Context](<#Tracer.TraceConnectStart>)
+  - [func \(Tracer\) TraceConnectStart\(ctx context.Context, data pgx.TraceConnectStartData\) context.Context](<#Tracer.TraceConnectStart>)
   - [func \(t Tracer\) TraceQueryEnd\(ctx context.Context, conn \*pgx.Conn, data pgx.TraceQueryEndData\)](<#Tracer.TraceQueryEnd>)
   - [func \(t Tracer\) TraceQueryStart\(ctx context.Context, conn \*pgx.Conn, \_ pgx.TraceQueryStartData\) context.Context](<#Tracer.TraceQueryStart>)
   - [func \(t Tracer\) TraceRelease\(\_ \*pgxpool.Pool, data pgxpool.TraceReleaseData\)](<#Tracer.TraceRelease>)
@@ -595,7 +595,7 @@ func (Tracer) TraceAcquireStart(ctx context.Context, _ *pgxpool.Pool, _ pgxpool.
 TraceAcquireStart implements \[pgxpool.AcquireTracer\].
 
 <a name="Tracer.TraceConnectEnd"></a>
-### func \(Tracer\) [TraceConnectEnd](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/connect.go#L21>)
+### func \(Tracer\) [TraceConnectEnd](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/connect.go#L39>)
 
 ```go
 func (t Tracer) TraceConnectEnd(ctx context.Context, data pgx.TraceConnectEndData)
@@ -607,11 +607,13 @@ TraceConnectEnd implements \[pgx.ConnectTracer\] and collects the following metr
 - pgx\_connection\_errors \- errors during establishing new connections \(counter\)
 - pgx\_connection\_duration\_seconds \- time spent while establishing new connections \(histogram\)
 
+A failed connect has no connection, so its labels come from [Tracer.TraceConnectStart](<#Tracer.TraceConnectStart>).
+
 <a name="Tracer.TraceConnectStart"></a>
-### func \(Tracer\) [TraceConnectStart](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/connect.go#L13>)
+### func \(Tracer\) [TraceConnectStart](<https://github.com/adventures-team/go-adv-metrics/blob/master/pgxmetrics/connect.go#L23>)
 
 ```go
-func (Tracer) TraceConnectStart(ctx context.Context, _ pgx.TraceConnectStartData) context.Context
+func (Tracer) TraceConnectStart(ctx context.Context, data pgx.TraceConnectStartData) context.Context
 ```
 
 TraceConnectStart implements \[pgx.ConnectTracer\] and traces a connection establishment time.
